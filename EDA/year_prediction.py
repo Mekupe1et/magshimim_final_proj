@@ -1,5 +1,6 @@
 import time
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -17,11 +18,13 @@ def train_year_predictor(
     ngram_range=(1, 2),
     min_df=2,
     max_features=100_000,
+    plot=True,
 ):
     """Train and evaluate a text-to-year regression model.
 
     Returns the fitted model, fitted TF-IDF vectorizer, metrics, and test
     predictions. TF-IDF is fitted only on training text to avoid data leakage.
+    Set ``plot=False`` to skip the default prediction diagnostic plots.
     """
     started = time.perf_counter()
     print(f"[1/5] Preparing text and '{target_col}' labels...")
@@ -92,8 +95,51 @@ def train_year_predictor(
         f"      Model MAE: {metrics['mae_years']:.2f} years; "
         f"median-baseline MAE: {metrics['baseline_mae_years']:.2f} years."
     )
+    if plot:
+        plot_year_predictions(test_predictions)
+
     print(f"Year prediction complete in {time.perf_counter() - started:.1f}s.")
     return model, vectorizer, metrics, test_predictions
-df = pd.read_parquet("../data/working_dbs/work_db.parquet")
 
-train_year_predictor(df, text_col="text", target_col="year", test_size=0.2, random_state=42)
+
+def plot_year_predictions(test_predictions):
+    """Plot actual versus predicted years and the prediction residuals."""
+    actual = test_predictions["actual_year"]
+    predicted = test_predictions["predicted_year"]
+    residuals = actual - predicted
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+    axes[0].scatter(actual, predicted, alpha=0.6)
+    year_min = min(actual.min(), predicted.min())
+    year_max = max(actual.max(), predicted.max())
+    axes[0].plot([year_min, year_max], [year_min, year_max], "r--", label="Ideal")
+    axes[0].set(
+        title="Actual vs. predicted year",
+        xlabel="Actual year",
+        ylabel="Predicted year",
+    )
+    axes[0].legend()
+
+    axes[1].hist(residuals, bins="auto", edgecolor="black")
+    axes[1].axvline(0, color="red", linestyle="--")
+    axes[1].set(
+        title="Prediction error distribution",
+        xlabel="Residual (actual - predicted), years",
+        ylabel="Number of rows",
+    )
+
+    fig.tight_layout()
+    plt.show()
+    return fig, axes
+
+
+# df = pd.read_parquet("../data/working_dbs/work_db.parquet")
+#
+# train_year_predictor(
+#     df,
+#     text_col="text",
+#     target_col="year",
+#     test_size=0.2,
+#     random_state=42,
+# )
