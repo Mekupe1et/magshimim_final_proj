@@ -1,2 +1,6 @@
 *.csv
 *.parquet
+*.iml
+*.npz
+*.joblib
+*.xml
