@@ -195,23 +195,6 @@ def plot_similarity_heatmap(texts_by_year, vectorizers, tfidf_matrices):
 
 
 def plot_decade_correlation(texts_by_decade, vectorizers, tfidf_matrices):
-    """Plot input decades against their best-matching corpus decades.
-
-    The reported Pearson correlation measures the association between each
-    input decade and the corpus decade with its highest cosine similarity.
-    """
-    if not isinstance(texts_by_decade, pd.Series):
-        raise TypeError("texts_by_decade must be a pandas Series.")
-    if len(texts_by_decade) < 2:
-        raise ValueError("At least two input texts are required.")
-    if texts_by_decade.index.isna().any() or texts_by_decade.isna().any():
-        raise ValueError("Input decades and texts must not contain missing values.")
-    if not texts_by_decade.map(lambda text: isinstance(text, str)).all():
-        raise TypeError("Every value in texts_by_decade must be a string.")
-    if set(vectorizers) != set(tfidf_matrices):
-        raise ValueError("Vectorizer and TF-IDF matrix decades do not match.")
-    if not vectorizers:
-        raise ValueError("At least one fitted decade vectorizer is required.")
 
     records = []
     for input_decade, text in texts_by_decade.items():
