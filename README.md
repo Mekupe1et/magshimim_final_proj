@@ -26,25 +26,41 @@ magshimim_final/
 │   │   ├── textage_large.csv
 │   │   ├── twitter.csv
 │   │   └── youTube.csv
-│   └── processed_dbs/
-│       ├── combined_dataset.parquet
-│       ├── common_corpus.parquet
-│       ├── LoC-PD-Books.parquet
-│       ├── pre_1900_corpus_40.parquet
-│       ├── reddit.parquet
-│       ├── textage_large.parquet
-│       ├── twitter.parquet
-│       └── youtube.parquet
+│   ├── processed_dbs/
+│   │   ├── combined_dataset.parquet
+│   │   ├── common_corpus.parquet
+│   │   ├── LoC-PD-Books.parquet
+│   │   ├── pre_1900_corpus_40.parquet
+│   │   ├── reddit.parquet
+│   │   ├── textage_large.parquet
+│   │   ├── twitter.parquet
+│   │   └── youtube.parquet
+│   ├── working_dbs/
+│   │   ├── text_features.parquet
+│   │   ├── tfidf_matrix.npz
+│   │   ├── tfidf_vectorizer.joblib
+│   │   └── work_db.parquet
+│   └── working_dbs_smp/
+│       ├── decade_tfidf.joblib
+│       └── work_db.parquet
 ├── data_creators/
 │   ├── assembler.ipynb
 │   ├── common corpus.ipynb
+│   ├── Data Sample.ipynb
 │   ├── LoC-PD-Books.ipynb
 │   ├── pre_1900_corpus_40.ipynb
 │   ├── processor.py
 │   ├── Reddit_data_Extract.ipynb
 │   ├── textage_large.ipynb
+│   ├── Tiktok.ipynb
 │   ├── twitter.ipynb
 │   └── youtube.ipynb
+├── EDA/
+│   ├── EDA.ipynb
+│   ├── text_cleaning.py
+│   ├── text_vectorization.py
+│   ├── worker_creator.ipynb
+│   └── year_prediction.py
 ├── models/
 ├── .gitattributes
 ├── .gitignore
