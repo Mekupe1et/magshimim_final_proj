@@ -317,3 +317,49 @@ def _apply_with_progress(series, func, stage, chunk_size=10000):
         chunks.append(series.iloc[start:end].apply(func))
         print(f"{stage}: {end * 100 // total}% ({end:,}/{total:,})")
     return pd.concat(chunks)
+
+
+# 1. Top TF-IDF words per decade
+def top_words(tfidf, n=15):
+    return pd.DataFrame({dec: tfidf.loc[dec].nlargest(n).index for dec in tfidf.index})
+
+
+# 2. Distinctive words: TF-IDF in this decade minus the average of the other decades.
+#    Raw top TF-IDF often shows words that rank high in every decade, so this isolates
+#    words that are actually specific to one.
+def distinctive_words(tfidf, n=15):
+    others_mean = (tfidf.sum(axis=0) - tfidf) / (len(tfidf) - 1)
+    diff = tfidf - others_mean
+    return diff, pd.DataFrame({dec: diff.loc[dec].nlargest(n).index for dec in diff.index})
+
+
+# 3. Bar plots, one panel per decade
+def plot_top(scores, n=10, ncols=3):
+    decades = scores.index
+    nrows = -(-len(decades) // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 3.5 * nrows))
+    axes = axes.ravel()
+
+    for ax, dec in zip(axes, decades):
+        top = scores.loc[dec].nlargest(n).sort_values()
+        ax.barh(top.index, top.values)
+        ax.set_title(str(dec))
+
+    for ax in axes[len(decades):]:
+        ax.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+# plot_top(diff)
+# or plot_top(tfidf) for plain TF-IDF
+
+# 4. Track specific words across decades
+def plot_words(tfidf, words):
+    tfidf[words].plot(marker="o", figsize=(9, 5))
+    plt.title("TF-IDF by Decade")
+    plt.ylabel("TF-IDF")
+    plt.xlabel("")
+    plt.show()
+
+# plot_words(tfidf, ["radio", "television", "internet"])
