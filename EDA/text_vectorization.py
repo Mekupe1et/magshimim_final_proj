@@ -104,6 +104,71 @@ def score_text_by_decade(text, vectorizers, tfidf_matrices):
     )
 
 
+def score_texts_by_decade(texts, vectorizers, tfidf_matrices, batch_size=2048):
+    """Score texts against each decade's mean TF-IDF profile in batches.
+
+    Returns average cosine similarity to training documents and cosine
+    similarity to the normalized mean TF-IDF vector for each decade.
+    """
+    if set(vectorizers) != set(tfidf_matrices):
+        raise ValueError("Vectorizer and TF-IDF matrix decades do not match.")
+    if not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+
+    if isinstance(texts, pd.Series):
+        text_series = texts
+    else:
+        text_series = pd.Series(texts)
+    if text_series.empty:
+        raise ValueError("texts must contain at least one text.")
+    if text_series.isna().any():
+        raise ValueError("texts must not contain missing values.")
+    if not text_series.map(lambda text: isinstance(text, str)).all():
+        raise TypeError("Every value in texts must be a string.")
+
+    decades = sorted(vectorizers)
+    average_scores = np.zeros((len(text_series), len(decades)))
+    centroid_scores = np.zeros_like(average_scores)
+    text_values = text_series.to_numpy()
+
+    for decade_position, decade in enumerate(decades):
+        vector = vectorizers[decade]
+        matrix = tfidf_matrices[decade]
+        if matrix.shape[0] == 0:
+            raise ValueError(f"TF-IDF matrix for decade {decade} is empty.")
+
+        mean_vector = np.asarray(matrix.mean(axis=0)).ravel()
+        centroid_norm = np.linalg.norm(mean_vector)
+        centroid = mean_vector / centroid_norm if centroid_norm else mean_vector
+
+        for start in range(0, len(text_values), batch_size):
+            end = min(start + batch_size, len(text_values))
+            query_matrix = vector.transform(text_values[start:end])
+            if query_matrix.shape[1] != matrix.shape[1]:
+                raise ValueError(
+                    f"Feature count mismatch for decade {decade}: "
+                    f"queries have {query_matrix.shape[1]}, "
+                    f"matrix has {matrix.shape[1]}."
+                )
+
+            average_scores[start:end, decade_position] = np.asarray(
+                query_matrix @ mean_vector
+            ).ravel()
+            centroid_scores[start:end, decade_position] = np.asarray(
+                query_matrix @ centroid
+            ).ravel()
+
+    score_frames = {
+        "mean_cosine": pd.DataFrame(
+            average_scores, index=text_series.index, columns=decades
+        ),
+        "centroid_cosine": pd.DataFrame(
+            centroid_scores, index=text_series.index, columns=decades
+        ),
+    }
+    return score_frames
+
+
 def plot_similarity_heatmap(texts_by_year, vectorizers, tfidf_matrices):
     """Plot each year-text's best cosine similarity to documents in each decade.
 
