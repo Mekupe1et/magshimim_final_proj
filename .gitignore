@@ -4,3 +4,6 @@
 *.npz
 *.joblib
 *.xml
+*.safetensors
+*.h5
+data
