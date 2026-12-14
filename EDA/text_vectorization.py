@@ -9,8 +9,7 @@ import nltk
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from nltk.tokenize import word_tokenize
-
-
+from styleizer import PALETTE
 def vectorizer(
         df,
         text_column="text",
@@ -397,7 +396,6 @@ def distinctive_words(tfidf, n=15):
     diff = tfidf - others_mean
     return diff, pd.DataFrame({dec: diff.loc[dec].nlargest(n).index for dec in diff.index})
 
-
 # 3. Bar plots, one panel per decade
 def plot_top(scores, n=10, ncols=3):
     decades = scores.index
@@ -407,24 +405,20 @@ def plot_top(scores, n=10, ncols=3):
 
     for ax, dec in zip(axes, decades):
         top = scores.loc[dec].nlargest(n).sort_values()
-        ax.barh(top.index, top.values)
-        ax.set_title(str(dec))
+        ax.barh(top.index, top.values, color=PALETTE[0])
+        ax.set_title(str(dec), fontsize=14)
+        ax.grid(False)
+        ax.grid(True, axis="x")
 
     for ax in axes[len(decades):]:
         ax.axis("off")
 
-    plt.tight_layout()
-    plt.show()
-
-# plot_top(diff)
-# or plot_top(tfidf) for plain TF-IDF
 
 # 4. Track specific words across decades
 def plot_words(tfidf, words):
-    tfidf[words].plot(marker="o", figsize=(9, 5))
-    plt.title("TF-IDF by Decade")
-    plt.ylabel("TF-IDF")
-    plt.xlabel("")
-    plt.show()
+    ax = tfidf[words].plot(marker="o", figsize=(9, 5))
+    ax.set_xlabel("")
+    ax.set_ylabel("TF-IDF", fontsize=12)
+    ax.legend(title=None)
 
 # plot_words(tfidf, ["radio", "television", "internet"])
