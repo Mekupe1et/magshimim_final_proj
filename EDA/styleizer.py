@@ -132,12 +132,6 @@ def chrono_plot(plot_func, *args, path=None, title=None, xlabel=None,
                 ax.set_xlabel(xlabel, fontsize=12)
             if ylabel:
                 ax.set_ylabel(ylabel, fontsize=12)
-        if title:
-            ax.set_title(title, fontsize=18, pad=14)
-        if xlabel:
-            ax.set_xlabel(xlabel, fontsize=12)
-        if ylabel:
-            ax.set_ylabel(ylabel, fontsize=12)
 
         fig.tight_layout()
         out = _build_path(title, kind, path)

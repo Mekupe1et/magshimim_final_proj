@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import nltk
+from scipy.sparse import csr_matrix
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from nltk.tokenize import word_tokenize
@@ -166,6 +167,207 @@ def score_texts_by_decade(texts, vectorizers, tfidf_matrices, batch_size=2048):
         ),
     }
     return score_frames
+
+
+def add_decade_group_similarity_features(
+    train_df,
+    test_df,
+    vectorizers,
+    tfidf_matrices,
+    text_column="text",
+    decade_column="decade",
+    n_groups=4,
+    batch_size=4096,
+    model_path=None,
+):
+    """Add cosine scores against decade-group profiles using existing TF-IDF.
+
+    Per-decade mean vectors are aligned by term name, averaged within balanced
+    chronological groups, and used to score train and test rows. Existing
+    vectorizers and training matrices are reused; no vectorizer is fitted.
+    """
+    if not isinstance(train_df, pd.DataFrame) or not isinstance(test_df, pd.DataFrame):
+        raise TypeError("train_df and test_df must be pandas DataFrames.")
+    if not isinstance(vectorizers, dict) or not isinstance(tfidf_matrices, dict):
+        raise TypeError("vectorizers and tfidf_matrices must be dictionaries.")
+    if set(vectorizers) != set(tfidf_matrices):
+        raise ValueError("Vectorizer and TF-IDF matrix decades do not match.")
+    if not isinstance(n_groups, int) or n_groups < 1:
+        raise ValueError("n_groups must be a positive integer.")
+    if not isinstance(batch_size, int) or batch_size < 1:
+        raise ValueError("batch_size must be a positive integer.")
+
+    required_columns = (text_column, decade_column)
+    missing_train = [column for column in required_columns if column not in train_df]
+    missing_test = [column for column in required_columns if column not in test_df]
+    if missing_train or missing_test:
+        raise ValueError(
+            f"Missing train columns: {missing_train}; missing test columns: {missing_test}"
+        )
+    if train_df.empty:
+        raise ValueError("train_df must contain at least one row.")
+    if train_df[decade_column].isna().any():
+        raise ValueError(f"Column {decade_column!r} must not contain missing values.")
+    if test_df[decade_column].isna().any():
+        raise ValueError(f"Column {decade_column!r} must not contain missing values.")
+
+    numeric_decades = pd.to_numeric(train_df[decade_column], errors="raise")
+    if not np.isfinite(numeric_decades.to_numpy(dtype=float)).all():
+        raise ValueError(f"Column {decade_column!r} must contain finite values.")
+    test_numeric_decades = pd.to_numeric(test_df[decade_column], errors="raise")
+    if not np.isfinite(test_numeric_decades.to_numpy(dtype=float)).all():
+        raise ValueError(f"Column {decade_column!r} must contain finite values.")
+    decades = np.sort(numeric_decades.unique().astype(float))
+    if len(decades) < n_groups:
+        raise ValueError(
+            f"At least {n_groups} distinct decades are required; found {len(decades)}."
+        )
+
+    model_decade_keys = {}
+    for decade in vectorizers:
+        try:
+            numeric_decade = float(decade)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"Invalid decade key in TF-IDF artifacts: {decade!r}.") from error
+        if not np.isfinite(numeric_decade) or numeric_decade in model_decade_keys:
+            raise ValueError(f"Invalid or duplicate decade key in TF-IDF artifacts: {decade!r}.")
+        model_decade_keys[numeric_decade] = decade
+    if set(model_decade_keys) != set(decades):
+        raise ValueError("Training decades must match the TF-IDF artifact decades.")
+    unknown_test_decades = set(test_numeric_decades.astype(float)) - set(decades)
+    if unknown_test_decades:
+        raise ValueError(
+            f"Test data contains decades missing from TF-IDF artifacts: "
+            f"{sorted(unknown_test_decades)}"
+        )
+
+    decade_indices_by_group = np.array_split(np.arange(len(decades)), n_groups)
+    group_decades = {}
+    for decade_indices in decade_indices_by_group:
+        group_values = [
+            int(decades[index]) if decades[index].is_integer() else float(decades[index])
+            for index in decade_indices
+        ]
+        first_year = group_values[0]
+        end_year = group_values[-1] + 10
+        first_label = f"{first_year:g}" if isinstance(first_year, float) else str(first_year)
+        end_label = f"{end_year:g}" if isinstance(end_year, float) else str(end_year)
+        group_decades[f"tfidf_{first_label}-{end_label}_cosine"] = group_values
+    feature_columns = list(group_decades)
+
+    union_vocabulary = {}
+    local_to_union = {}
+    for numeric_decade in decades:
+        decade = model_decade_keys[numeric_decade]
+        vector = vectorizers[decade]
+        matrix = tfidf_matrices[decade]
+        expected_rows = int((numeric_decades.astype(float) == numeric_decade).sum())
+        if matrix.shape[0] != expected_rows:
+            raise ValueError(
+                f"TF-IDF matrix for decade {decade} has {matrix.shape[0]} rows; "
+                f"expected {expected_rows}."
+            )
+        feature_names = vector.get_feature_names_out()
+        if matrix.shape[1] != len(feature_names):
+            raise ValueError(
+                f"TF-IDF matrix and vectorizer feature counts do not match for decade {decade}."
+            )
+        feature_mapping = np.empty(len(feature_names), dtype=np.int64)
+        for feature_position, term in enumerate(feature_names):
+            union_position = union_vocabulary.get(term)
+            if union_position is None:
+                union_position = len(union_vocabulary)
+                union_vocabulary[term] = union_position
+            feature_mapping[feature_position] = union_position
+        local_to_union[decade] = feature_mapping
+
+    group_profiles = np.zeros(
+        (n_groups, len(union_vocabulary)), dtype=np.float64
+    )
+    for group_position, group_values in enumerate(group_decades.values()):
+        for numeric_decade in group_values:
+            decade = model_decade_keys[float(numeric_decade)]
+            mean_vector = np.asarray(tfidf_matrices[decade].mean(axis=0)).ravel()
+            group_profiles[group_position, local_to_union[decade]] += (
+                mean_vector / len(group_values)
+            )
+    profile_norms = np.linalg.norm(group_profiles, axis=1)
+    nonzero_profiles = profile_norms > 0
+    group_profiles[nonzero_profiles] /= profile_norms[nonzero_profiles, np.newaxis]
+    group_profiles = group_profiles.astype(np.float32)
+
+    def align_to_union(matrix, decade):
+        matrix = matrix.tocsr()
+        return csr_matrix(
+            (
+                matrix.data,
+                local_to_union[decade][matrix.indices],
+                matrix.indptr,
+            ),
+            shape=(matrix.shape[0], len(union_vocabulary)),
+        )
+
+    def score_matrix(matrix):
+        return np.asarray(matrix @ group_profiles.T, dtype=np.float32)
+
+    train_texts = train_df[text_column].fillna("").astype(str)
+    test_texts = test_df[text_column].fillna("").astype(str)
+    legacy_feature_columns = [
+        f"tfidf_group_{group_number}_cosine"
+        for group_number in range(1, n_groups + 1)
+    ]
+    train_features = train_df.drop(
+        columns=legacy_feature_columns, errors="ignore"
+    ).copy()
+    test_features = test_df.drop(
+        columns=legacy_feature_columns, errors="ignore"
+    ).copy()
+    train_scores = np.zeros((len(train_df), n_groups), dtype=np.float32)
+    test_scores = np.zeros((len(test_df), n_groups), dtype=np.float32)
+    train_numeric_values = numeric_decades.to_numpy(dtype=float)
+    test_numeric_values = test_numeric_decades.to_numpy(dtype=float)
+
+    for numeric_decade in decades:
+        decade = model_decade_keys[numeric_decade]
+        train_positions = np.flatnonzero(train_numeric_values == numeric_decade)
+        test_positions = np.flatnonzero(test_numeric_values == numeric_decade)
+        train_matrix = tfidf_matrices[decade]
+        vector = vectorizers[decade]
+
+        for start in range(0, len(train_positions), batch_size):
+            end = min(start + batch_size, len(train_positions))
+            train_scores[train_positions[start:end]] = score_matrix(
+                align_to_union(train_matrix[start:end], decade)
+            )
+
+        for start in range(0, len(test_positions), batch_size):
+            end = min(start + batch_size, len(test_positions))
+            query_matrix = vector.transform(
+                test_texts.iloc[test_positions[start:end]].tolist()
+            )
+            test_scores[test_positions[start:end]] = score_matrix(
+                align_to_union(query_matrix, decade)
+            )
+
+    for group_position, column in enumerate(feature_columns):
+        train_features[column] = train_scores[:, group_position]
+        test_features[column] = test_scores[:, group_position]
+
+    if model_path is not None:
+        model_path = Path(model_path)
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(
+            {
+                "vectorizers": vectorizers,
+                "union_vocabulary": union_vocabulary,
+                "group_profiles": group_profiles,
+                "group_decades": group_decades,
+                "feature_columns": feature_columns,
+            },
+            model_path,
+        )
+
+    return train_features, test_features, group_decades
 
 
 def plot_similarity_heatmap(texts_by_year, vectorizers, tfidf_matrices):
