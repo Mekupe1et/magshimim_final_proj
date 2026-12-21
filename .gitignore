@@ -1,4 +1,4 @@
-*.csv
+
 *.parquet
 *.iml
 *.npz
